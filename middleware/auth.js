@@ -20,11 +20,11 @@ function authenticateToken(req, res, next) {
   if (!token) {
     return res.status(401).json({ message: 'Access token required' });
   }
-  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+  jwt.verify(token, process.env.JWT_SECRET, (err, userdata) => {
     if (err) {
       return res.status(403).json({ message: 'Invalid or expired token' });
     }
-    req.user = user; // { id, username }
+    req.userdata = userdata; // { id, username, role }
     next();
   });
 }
@@ -33,16 +33,16 @@ function authenticateToken(req, res, next) {
 function authorize(allowedRoles = []) {
     return (req, res, next) => {
         // 安全檢查：確保前一個 middleware (authenticateToken) 已經執行並拿到 user
-        if (!req.user || !req.user.role) {
+        if (!req.userdata || !req.userdata.role) {
             return res.status(403).json({ message: '拒絕存取：找不到身分資訊' });
         }
 
         // 檢查當前使用者的 role 是否在 allowedRoles 名單中
-        if (allowedRoles.includes(req.user.role)) {
+        if (allowedRoles.includes(req.userdata.role)) {
             next(); // 角色符合，放行
         } else {
             return res.status(403).json({ 
-                message: `權限不足：您的角色為 ${req.user.role}，無法執行此操作` 
+                message: `權限不足：您的角色為 ${req.userdata.role}，無法執行此操作` 
             });
         }
     };

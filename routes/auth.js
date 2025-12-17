@@ -31,27 +31,31 @@ router.post('/login', async (req, res, next) => {
   try {
     const { account, password } = req.body;
     logger.info(`${account}嘗試登入`);
-    const [rows] = await pool.query('SELECT username, account, password_hash ,role FROM users WHERE account = ?', [account]);
+    const [rows] = await pool.query('SELECT id, username, account, password_hash , balance , role FROM users WHERE account = ?', [account]);
     if (!rows.length) {
       return res.status(401).json({ message: 'User not found!' });
     }
     const userdata = rows[0];
+    const username = userdata.username;
+    const role = userdata.role;
+    const balance = userdata.balance;
     const match = await bcrypt.compare(password, userdata.password_hash);
     if (!match) {
       return res.status(401).json({ message: 'Password Error!' });
     }
-    const token = jwt.sign({ username: userdata.username ,role: userdata.role}, process.env.JWT_SECRET, { expiresIn: '2h' });
+    const token = jwt.sign({ id:userdata.id, username: username ,role: role }, process.env.JWT_SECRET, { expiresIn: '2h' });
     res.cookie('token', token, {
-    httpOnly: true,   // 前端 JS 無法存取 (防 XSS)
-    //secure: true,     // 僅在 HTTPS 下傳送
-    sameSite: 'Strict', // 防止 CSRF (可改成 'Lax' 或 'None')
-    maxAge: 1000 * 60 * 60 * 2// 有效期 2 小時
+      httpOnly: true,   // 前端 JS 無法存取 (防 XSS)
+      //secure: true,     // 僅在 HTTPS 下傳送
+      sameSite: 'Strict', // 防止 CSRF (可改成 'Lax' 或 'None')
+      maxAge: 1000 * 60 * 60 * 2// 有效期 2 小時
     });
     // 記錄登入 IP
     const clientIp = req.ip;
     await pool.query('INSERT INTO login_logs (date, username, ip) VALUES (?, ?, ?)', [new Date(), userdata.username, clientIp]);
-    res.json({ token });
-    logger.info(`${account}成功登入`)
+    //res.json({ token });
+    logger.info(`${account}成功登入`);
+    res.json({ username , role, balance });
   } catch (err) {
     next(err);
   }
@@ -63,7 +67,7 @@ router.post('/logout', authenticateToken, (req, res) => {
 });
 
 //驗證
-router.get('/verify', (req, res) => {
+router.get('/verify', (req, res) => { //棄用
   const token = req.cookies.token
   if (!token) {
     return res.status(401).json({ message: 'No token' })

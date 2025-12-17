@@ -1,12 +1,94 @@
 const express = require('express');
 const pool = require('../database/pool');
 const { authenticateToken, authorize } = require('../middleware/auth');
-//const tradeService = require("../services/tradeService");
-
+const { sseConnections, pendingTrades } = require('../utils/connectionManager');
 const router = express.Router();
 
+router.get('/subscribe', authenticateToken, authorize(['stall', 'user']), (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    const userId = req.userdata.id;
+    
+    // 將連線存入 Map
+    sseConnections.set(userId, res);
+    console.log(`User ${userId} 連線已建立`);
+
+    // 斷線清理
+    req.on('close', () => {
+        sseConnections.delete(userId);
+        console.log(`User ${userId} 已斷線`);
+    });
+});
+
+router.post('/order', authenticateToken, authorize(['user']), async (req, res) => {
+    const { stall_id, amount } = req.body;
+    const buyerId = req.user.id;
+    const tradeId = `T${Date.now()}`; // 產生交易 ID
+
+    // 1. 建立交易物件 (狀態維持)
+    const tradeData = {
+        tradeId,
+        buyerId,
+        stallId: stall_id,
+        amount,
+        status: TRADE_STATUS.PENDING,
+        // 設定 60 秒自動過期
+        timer: setTimeout(() => {
+            if (pendingTrades.has(tradeId)) {
+                // 通知買家交易超時
+                sendSSE(buyerId, { tradeId, status: TRADE_STATUS.TIMEOUT });
+                pendingTrades.delete(tradeId);
+            }
+        }, 60000)
+    };
+
+    // 2. 存入 pendingTrades Map
+    pendingTrades.set(tradeId, tradeData);
+
+    // 3. SSE 通知【商家】：有人要付錢給你了
+    sendSSE(stall_id, {
+        type: 'NEW_PAYMENT_REQUEST',
+        tradeId,
+        amount,
+        from: req.user.username
+    });
+
+    res.json({ tradeId, status: 'pending' });
+});
+
+// POST /api/trade/confirm
+router.post('/confirm', authenticateToken, authorize(['stall']), async (req, res) => {
+    const { tradeId, action } = req.body; // action: 'accept' 或 'reject'
+    const stallId = req.user.id;
+
+    const trade = pendingTrades.get(tradeId);
+
+    if (!trade) return res.status(404).json({ message: '交易不存在或已過期' });
+    if (trade.stallId !== stallId) return res.status(403).json({ message: '無權操作' });
+
+    // 停止計時器
+    clearTimeout(trade.timer);
+
+    if (action === 'accept') {
+        // --- 這裡執行資料庫扣款 SQL ---
+        // UPDATE users SET balance = balance - ...
+        
+        // SSE 通知【買家】：扣款成功
+        sendSSE(trade.buyerId, { tradeId, status: TRADE_STATUS.SUCCESS });
+    } else {
+        // SSE 通知【買家】：商家拒絕
+        sendSSE(trade.buyerId, { tradeId, status: TRADE_STATUS.REJECTED });
+    }
+
+    // 任務完成，從 Map 移除
+    pendingTrades.delete(tradeId);
+    res.json({ message: '處理完成' });
+});
+
 // 使用者下單
-router.post("/order", authenticateToken, async (req, res) => {
+/*router.post("/order", authenticateToken, async (req, res) => {
   const { stall_code, money } = req.body;
   const userId = req.user.id;
 
@@ -16,12 +98,12 @@ router.post("/order", authenticateToken, async (req, res) => {
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
-});
+});*/
 
 // 攤商確認交易
-router.post("/confirm", authenticateToken, async (req, res) => {
+/*router.post("/confirm", authenticateToken, async (req, res) => {
   const { tradeId } = req.body;
-  const stallId = req.user.id; 
+  const stallId = req.userid.id; 
   try {
     const trade = await tradeService.confirmTrade(tradeId, stallId);
 
@@ -32,7 +114,7 @@ router.post("/confirm", authenticateToken, async (req, res) => {
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
-});
+});*/
 
 // 後端支付通知路由
 /*app.get('/api/payments/listen', authenticateToken, (req, res) => {
@@ -62,5 +144,14 @@ router.post("/confirm", authenticateToken, async (req, res) => {
         res.end();
     });
 });*/
+
+function sendSSE(userId, data) {
+    const res = sseConnections.get(userId);
+    if (res) {
+        res.write(`data: ${JSON.stringify(data)}\n\n`);
+        return true;
+    }
+    return false; // 對方不在線上
+}
 
 module.exports = router;

@@ -4,7 +4,7 @@ const { authenticateToken } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/trade', authenticateToken ,async (req, res) => { //顯示所有交易 效能可能出事 後可能改成post 需改進
+/*router.get('/trade', authenticateToken ,async (req, res) => { //顯示所有交易 效能可能出事 後可能改成post 需改進
     const username = req.user.username;
     const role = req.user.role;
     if(role === 'stall' || role === 'customer') {
@@ -26,9 +26,9 @@ router.get('/trade', authenticateToken ,async (req, res) => { //顯示所有交�
     } else {
         res.status(403).json({ message: 'Forbidden' });
     }
-});
+});*/
 
-router.get('/balance', authenticateToken ,async (req, res) => {
+/*router.get('/balance', authenticateToken ,async (req, res) => { //暫時棄用
     const username = req.user.username;
     const role = req.user.role;
     try {
@@ -38,9 +38,9 @@ router.get('/balance', authenticateToken ,async (req, res) => {
         console.error('Error fetching trade status:', err);
         res.status(500).json({ message: 'Internal server error' });
     }
-});
+});*/
 
-router.get('/user', authenticateToken ,async (req, res) => {
+/*router.get('/user', authenticateToken ,async (req, res) => { //暫時棄用
     const username = req.user.username;
     const role = req.user.role;
     if(role === 'stall') {
@@ -62,9 +62,9 @@ router.get('/user', authenticateToken ,async (req, res) => {
     } else {
         res.status(403).json({ message: 'Forbidden' });
     }
-});
+});*/
 
-router.get('/login', authenticateToken ,async (req, res) => { //目前沒有選擇顯示時段 只有顯示前10筆 或許改成POST
+/*router.get('/login', authenticateToken ,async (req, res) => { //目前沒有選擇顯示時段 只有顯示前10筆 或許改成POST
     const username = req.user.username;
     const role = req.user.role;
     if(role === 'admin') {
@@ -78,17 +78,17 @@ router.get('/login', authenticateToken ,async (req, res) => { //目前沒有選�
     } else {
         res.status(403).json({ message: 'Forbidden' });
     }
-});
+});*/
 
 router.get('/userdata', authenticateToken ,async (req, res) => { 
-    const username = req.user.username;
-    const role = req.user.role;
+    const username = req.userdata.username;
+    const role = req.userdata.role;
     try {
         const [rows] = await pool.query('SELECT balance FROM users WHERE username = ?', [username]);
         if (rows.length === 0) {
         // 雖然理論上登入成功後一定有，但保險起見，處理查無資料的情況
         return res.status(404).json({ message: 'User data not found.' });
-}
+        }
         const balance = rows[0].balance;
         res.json({ username , role, balance });
     } catch (err) {
