@@ -2,6 +2,9 @@ const express = require('express');
 const pool = require('../database/pool');
 const { authenticateToken, authorize } = require('../middleware/auth');
 const { sseConnections, pendingTrades } = require('../utils/connectionManager');
+const logger = require('../utils/logger');
+const generateTradeId = require('../utils/generateTradeId')
+const TRADE_STATUS = require('../utils/constants')
 const router = express.Router();
 
 router.get('/subscribe', authenticateToken, authorize(['stall', 'user']), (req, res) => {
@@ -13,19 +16,19 @@ router.get('/subscribe', authenticateToken, authorize(['stall', 'user']), (req, 
     
     // 將連線存入 Map
     sseConnections.set(userId, res);
-    console.log(`User ${userId} 連線已建立`);
+    logger.info(`User ${userId} 連線已建立`);
 
     // 斷線清理
     req.on('close', () => {
         sseConnections.delete(userId);
-        console.log(`User ${userId} 已斷線`);
+        logger.info(`User ${userId} 已斷線`);
     });
 });
 
 router.post('/order', authenticateToken, authorize(['user']), async (req, res) => {
     const { stall_id, amount } = req.body;
-    const buyerId = req.user.id;
-    const tradeId = `T${Date.now()}`; // 產生交易 ID
+    const buyerId = req.userdata.id;
+    const tradeId = generateTradeId(stall_id); // 產生交易 ID
 
     // 1. 建立交易物件 (狀態維持)
     const tradeData = {
@@ -61,7 +64,7 @@ router.post('/order', authenticateToken, authorize(['user']), async (req, res) =
 // POST /api/trade/confirm
 router.post('/confirm', authenticateToken, authorize(['stall']), async (req, res) => {
     const { tradeId, action } = req.body; // action: 'accept' 或 'reject'
-    const stallId = req.user.id;
+    const stallId = req.userdata.id;
 
     const trade = pendingTrades.get(tradeId);
 
